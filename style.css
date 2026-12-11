@@ -242,6 +242,7 @@ h2 { margin: 0; font: 700 23px var(--serif); letter-spacing: .05em; }
 .panel-header h2 .icon { color: var(--gold); margin-right: 4px; }
 .icon-button { min-width: 35px; min-height: 35px; padding: 0; }
 .bag-item { display: grid; grid-template-columns: 55px 1fr; align-items: center; gap: 13px; }
+.bag-item + .bag-item { margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--border); }
 .item-art { display: grid; place-items: center; background: #3c3929; border: 1px solid #686044; border-radius: 5px; aspect-ratio: 1; }
 .item-art img { width: 36px; }
 .bag-item h3 { font-size: 15px; margin: 0 0 3px; }
@@ -376,22 +377,22 @@ h2 { margin: 0; font: 700 23px var(--serif); letter-spacing: .05em; }
 .attack-button .icon { color: #47331d; }
 .attack-button[aria-disabled="true"] { background: #b69a65; color: #30291c; }
 .fight-result {
-  position: absolute;
-  z-index: 4;
-  bottom: 20px;
-  left: 20px;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 11px;
-  max-width: calc(100% - 40px);
-  padding: 14px 16px;
+  margin-top: 10px;
+  padding: 12px 15px;
   border: 1px solid #ab9464;
   border-radius: 7px;
   background: #262d20f2;
-  box-shadow: 0 5px 24px #1a160dc7;
 }
 .fight-result h2 { font-size: 22px; color: #ffe5ac; }
-.fight-result > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.fight-result-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .fight-result .combat-button, .fight-result .return-button { min-height: 39px; }
+.loot-prompt { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; color: #efe1bc; }
+.loot-prompt img { width: 24px; height: 24px; object-fit: contain; }
 .battle-profile { padding: 13px 0; }
 .beast-portrait {
   width: 123px;
@@ -412,9 +413,14 @@ h2 { margin: 0; font: 700 23px var(--serif); letter-spacing: .05em; }
   font-size: 13px;
   line-height: 1.7;
 }
+.attack-guide { display: grid; gap: 7px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.attack-guide div { display: grid; grid-template-columns: 36px 1fr; gap: 8px; font-size: 12px; }
+.attack-guide dt { color: #e8cb91; }
+.attack-guide dd { margin: 0; color: var(--muted); }
 @media (max-width: 720px) {
   .battle-journal { grid-template-columns: 1fr 1fr; align-items: center; }
   .fight-tip { border: 0; padding-top: 0; }
+  .attack-guide { grid-column: 1 / -1; margin-top: 0; }
 }
 @media (max-width: 490px) {
   .arena-entry, .battle-actions { bottom: 12px; }
@@ -422,8 +428,57 @@ h2 { margin: 0; font: 700 23px var(--serif); letter-spacing: .05em; }
   .battle-actions { right: 12px; gap: 6px; }
   .battle-vitals { top: 12px; right: 12px; width: 130px; gap: 6px; padding: 7px 9px; }
   .battle-actions kbd { display: none; }
-  .fight-result { bottom: 13px; left: 12px; }
 }
 @media (pointer: coarse) {
   .battle-actions kbd { display: none; }
+}
+
+.grove-entry { padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--border); }
+.grove-entry h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: #f0d395; font: 700 19px var(--serif); }
+.grove-entry p { margin: 6px 0 10px; color: var(--muted); line-height: 1.55; font-size: 13px; }
+.grove-entry button { width: 100%; min-height: 40px; }
+.grove-entry button span { margin-left: auto; font: 11px ui-monospace, monospace; color: var(--gold); }
+.grove-map { background: linear-gradient(#151e1c35, #151e1c35), url('assets/firelantern-grove.webp') center / cover; }
+.grove-map-pin {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid #f0d395;
+  border-radius: 50%;
+  background: #2a303b;
+  transform: translate(-50%, -50%);
+}
+.grove-map-pin.lit { background: #ffe4a0; box-shadow: 0 0 6px #f9d17b; }
+.grove-map .map-player { z-index: 1; background: #e1efcb; }
+.grove-journal .objectives li { padding: 0; }
+.grove-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #30372b;
+  color: #e6dec5;
+  padding: 6px 8px;
+}
+.grove-route:hover { background: #3d4637; border-color: #756547; }
+.grove-exit {
+  position: absolute;
+  top: 17px;
+  right: 17px;
+  z-index: 3;
+}
+.grove-exit .icon { width: 15px; transform: rotate(180deg); color: var(--gold); }
+.world-frame[data-scene="grove"] .game-notice { top: 68px; }
+@media (max-width: 720px) {
+  .grove-entry { grid-column: 1 / -1; }
+}
+@media (max-width: 490px) {
+  .grove-exit { top: 12px; right: 12px; }
+  .world-frame[data-scene="grove"] .game-notice { top: 62px; }
+  .battle-actions .combat-button { gap: 5px; padding-inline: 7px; }
+  .battle-actions .icon { width: 16px; height: 16px; }
 }

@@ -67,13 +67,28 @@ const LanternInterface = (() => {
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 3300);
     }
 
+    function updateAction(nearest) {
+      const label = nearest?.label ?? '互動';
+      if (action.lastElementChild.textContent !== label) action.lastElementChild.textContent = label;
+      if (action.hidden !== Boolean(conversation)) action.hidden = Boolean(conversation);
+    }
+
+    function setScene(scene) {
+      const place = { field: '苔燈溪谷', battle: '荊棘空地', grove: '螢燈林' }[scene];
+      const battle = scene === 'battle';
+      byId('place-name').textContent = place;
+      canvas.parentElement.dataset.scene = scene;
+      canvas.setAttribute('aria-label', place + '。用方向鍵或 WASD 移動。' +
+        (battle ? '按 J 快斬、K 重斬、L 燈光、空白鍵閃避。' : '按 E 互動。'));
+      byId('field-journal').hidden = scene !== 'field';
+      for (const id of ['interact', 'interact-hint', 'touch-hint']) byId(id).hidden = battle;
+    }
+
     function update(state, nearest) {
       const { phase, player, collected } = state;
       mapPlayer.style.left = player.x / LanternWorld.width * 100 + '%';
       mapPlayer.style.top = player.y / LanternWorld.height * 100 + '%';
-      const label = nearest?.label ?? '互動';
-      if (action.lastElementChild.textContent !== label) action.lastElementChild.textContent = label;
-      if (action.hidden !== Boolean(conversation)) action.hidden = Boolean(conversation);
+      updateAction(nearest);
       const questKey = phase + '/' + collected.size;
       if (lastQuest === questKey) return;
       lastQuest = questKey;
@@ -91,7 +106,7 @@ const LanternInterface = (() => {
         if (i === phase) row.setAttribute('aria-current', 'step');
         else row.removeAttribute('aria-current');
       });
-      document.querySelector('.category').textContent = phase === 3 ? '任務完成' : '當前任務';
+      byId('field-journal').querySelector('.category').textContent = phase === 3 ? '任務完成' : '當前任務';
     }
 
     function bindPanels(onOpen) {
@@ -117,7 +132,8 @@ const LanternInterface = (() => {
     }
 
     return {
-      canvas, action, advance, talk, advanceTalk, cancelTalk, notify, update, bindPanels, reset,
+      canvas, action, advance, talk, advanceTalk, cancelTalk, notify, setScene, update, updateAction, bindPanels, reset,
+      setBrambleShards: count => { byId('bramble-shard-count').textContent = '× ' + count; },
       talking: () => Boolean(conversation), modalOpen: () => panels.some(panel => panel.open),
       finishLoading: () => { byId('loading').hidden = true; },
       showLoadError: () => { byId('loading').textContent = '場景讀取失敗。請重新整理，或確認素材資料夾仍在。'; }

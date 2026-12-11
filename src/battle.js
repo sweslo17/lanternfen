@@ -3,11 +3,15 @@ const LanternBattle = (() => {
   const { walkSpeed, recordStep, settleGait } = LanternWorld;
   const limits = { x: 773, y: 566, rx: 593, ry: 265 };
   const timing = {
-    slash: .14, follow: .28, attackEnd: .48, dodgeEnd: .36,
-    windup: .64, lungeEnd: .26, recover: .58, heroHurt: .31, beastHurt: .32, fall: .66
+    dodgeEnd: .36, windup: .64, lungeEnd: .26, recover: .58,
+    heroHurt: .31, beastHurt: .32, fall: .66, pickup: .46
+  };
+  const attacks = {
+    quick: { hit: .14, follow: .28, end: .48, range: 113, cone: .35, damage: 1 },
+    heavy: { hit: .38, follow: .56, end: .78, range: 137, cone: .12, damage: 2 },
+    light: { hit: .32, follow: .48, end: .59, range: 295, cone: .84, damage: 1, cooldown: 1.48 }
   };
   const maxLife = { player: 4, beast: 3 };
-  const slashRange = 113;
   const contactRange = 55;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -43,17 +47,17 @@ const LanternBattle = (() => {
     actor.age = 0;
   }
 
-  function create() {
+  function create({ guideLantern = false } = {}) {
     const player = {
       x: 526, y: 674, hp: maxLife.player, action: 'idle', age: 0,
       facing: 1, aim: { x: 1, y: 0 }, direction: 'down', stride: 0, pace: 0, moving: false,
-      rollReadyAt: 0, protectedUntil: 0
+      rollReadyAt: 0, protectedUntil: 0, attackKind: 'quick', lightReadyAt: 0
     };
     const beast = {
       x: 1006, y: 457, hp: maxLife.beast, action: 'idle', age: 0,
       facing: -1, aim: { x: -1, y: 0 }, stride: 0, readyAt: .85, contact: false
     };
-    const state = { player, beast, time: 0, target: null, impact: null, result: null, finishedAt: Infinity };
+    const state = { player, beast, time: 0, target: null, impact: null, loot: null, result: null, finishedAt: Infinity };
 
     function ready() {
       return !state.result && player.action === 'idle';
@@ -64,18 +68,26 @@ const LanternBattle = (() => {
     }
 
     function driveTo(point) {
-      if (!state.result) state.target = inside(point.x, point.y);
+      if (state.result !== 'defeat') state.target = inside(point.x, point.y);
     }
 
     function cancelTarget() {
       state.target = null;
     }
 
-    function attack() {
-      if (!ready()) return;
-      if (distance(player, beast) < slashRange * 1.35) {
+    function canAttack(kind) {
+      return Object.hasOwn(attacks, kind) && ready() &&
+        (kind !== 'light' || (guideLantern && state.time >= player.lightReadyAt));
+    }
+
+    function attack(kind = 'quick') {
+      if (!canAttack(kind)) return;
+      const move = attacks[kind];
+      if (distance(player, beast) < move.range * 1.35) {
         player.aim = toward(player, beast) ?? player.aim;
       }
+      if (kind === 'light') player.lightReadyAt = state.time + move.cooldown;
+      player.attackKind = kind;
       if (Math.abs(player.aim.x) > .08) player.facing = Math.sign(player.aim.x);
       cancelTarget();
       pose(player, 'attack');
@@ -95,13 +107,29 @@ const LanternBattle = (() => {
       state.impact = { kind, x: actor.x, y: actor.y, at: state.time };
     }
 
-    function hurt(actor, attacker) {
+    function dropShard() {
+      const { x: fromX, y: fromY, recoil } = beast;
+      const landing = inside(fromX + recoil.x * 42, fromY + recoil.y * 42);
+      const dropsAt = state.time + .25;
+      state.loot = { ...landing, fromX, fromY, dropsAt, landsAt: dropsAt + .52, collectedAt: null };
+    }
+
+    function collectShard() {
+      const loot = state.loot;
+      if (!loot || loot.collectedAt !== null || state.time < loot.landsAt || distance(player, loot) > 70) {
+        return false;
+      }
+      loot.collectedAt = state.time;
+      return true;
+    }
+
+    function hurt(actor, attacker, damage = 1) {
       const isPlayer = actor === player;
       if (isPlayer && (actor.action === 'dodge' || state.time < actor.protectedUntil)) {
         if (actor.action === 'dodge') impact('evade', actor);
         return;
       }
-      actor.hp -= 1;
+      actor.hp = Math.max(0, actor.hp - damage);
       actor.recoil = toward(attacker, actor) ?? attacker.aim;
       actor.facing = Math.sign(-actor.recoil.x) || actor.facing;
       impact(isPlayer ? 'player' : 'beast', actor);
@@ -114,22 +142,24 @@ const LanternBattle = (() => {
         state.result = isPlayer ? 'defeat' : 'victory';
         state.finishedAt = state.time + timing.fall;
         cancelTarget();
+        if (!isPlayer) dropShard();
       } else {
         pose(actor, 'hurt');
       }
     }
 
-    function swing() {
+    function strike(move) {
       const targetAim = toward(player, beast);
-      if (distance(player, beast) > slashRange) return;
-      if (targetAim && player.aim.x * targetAim.x + player.aim.y * targetAim.y < .35) return;
-      hurt(beast, player);
+      if (distance(player, beast) > move.range) return;
+      if (targetAim && player.aim.x * targetAim.x + player.aim.y * targetAim.y < move.cone) return;
+      hurt(beast, player, move.damage);
     }
 
     function updatePlayer(dt, dx, dy, elapsed) {
       if (player.action === 'attack') {
-        if (elapsed < timing.slash && player.age >= timing.slash) swing();
-        if (!state.result && player.age >= timing.attackEnd) pose(player, 'idle');
+        const move = attacks[player.attackKind];
+        if (elapsed < move.hit && player.age >= move.hit) strike(move);
+        if (!state.result && player.age >= move.end) pose(player, 'idle');
         return;
       }
       if (player.action === 'dodge') {
@@ -142,13 +172,16 @@ const LanternBattle = (() => {
         if (player.age >= timing.heroHurt) pose(player, 'idle');
         return;
       }
+      walkPlayer(dt, dx, dy);
+    }
 
+    function walkPlayer(dt, dx, dy) {
       const fromKeys = direction(dx, dy);
       if (fromKeys) cancelTarget();
       const aim = fromKeys ?? (state.target && toward(player, state.target));
       const before = { x: player.x, y: player.y };
       const step = state.target ? Math.min(distance(player, state.target), walkSpeed * dt) : walkSpeed * dt;
-      slide(player, aim, step, beast, 43);
+      slide(player, aim, step, beast.hp > 0 ? beast : null, 43);
       recordStep(player, player.x - before.x, player.y - before.y);
       if (aim) player.aim = aim;
       if (state.target && (distance(player, state.target) < 1 || (!player.moving && dt > 0))) {
@@ -200,7 +233,7 @@ const LanternBattle = (() => {
     }
 
     function update(dt, dx, dy, paused) {
-      if (paused) return;
+      if (paused) return false;
       state.time += dt;
       const previous = player.age;
       player.age += dt;
@@ -209,16 +242,19 @@ const LanternBattle = (() => {
       if (!state.result) {
         updatePlayer(dt, dx, dy, previous);
         if (!state.result) updateBeast(dt);
-      } else if (player.action === 'attack' && player.age >= timing.attackEnd) {
+      } else if (player.action === 'attack' && player.age >= attacks[player.attackKind].end) {
         pose(player, 'idle');
       } else if (beast.action === 'lunge' && beast.age >= timing.lungeEnd) {
         pose(beast, 'idle');
+      } else if (state.result === 'victory' && state.time >= state.finishedAt) {
+        walkPlayer(dt, dx, dy);
       }
       settleGait(player, dt);
+      return collectShard();
     }
 
-    return { state, update, attack, dodge, canDodge, ready, driveTo, cancelTarget };
+    return { state, update, attack, dodge, canDodge, canAttack, ready, driveTo, cancelTarget };
   }
 
-  return { create, timing };
+  return { create, timing, attacks };
 })();

@@ -4,7 +4,7 @@ const LanternWorld = (() => {
   const height = 1024;
   const start = { x: 488, y: 653 };
   const npc = { id: 'herbalist', x: 609, y: 503, height: 89, label: '交談' };
-  const shrine = { id: 'shrine', x: 945, y: 279, height: 108, label: '點亮祭壇' };
+  const shrine = { id: 'shrine', x: 945, y: 279, height: 108, hitWidth: 63, label: '點亮祭壇' };
   const seeds = [
     { id: 'mill-seed', x: 416, y: 401, height: 30, label: '拾取星種' },
     { id: 'spring-seed', x: 987, y: 438, height: 30, label: '拾取星種' },
@@ -46,111 +46,112 @@ const LanternWorld = (() => {
     player.pace += (Number(player.moving) - player.pace) * (1 - Math.exp(-dt * rate));
   }
 
-  function canStand({ x, y }) {
-    let inside = false;
-    for (let i = 0, j = walkable.length - 1; i < walkable.length; j = i++) {
-      const [ax, ay] = walkable[i];
-      const [bx, by] = walkable[j];
-      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
-    }
-    return inside && !obstacles.some(rock => ((x - rock.x) / rock.rx) ** 2 + ((y - rock.y) / rock.ry) ** 2 < 1);
-  }
-
-  function clearSegment(from, to) {
-    const checks = Math.max(1, Math.ceil(distance(from, to) / 8));
-    for (let i = 1; i <= checks; i++) {
-      const weight = i / checks;
-      if (!canStand({ x: from.x + (to.x - from.x) * weight, y: from.y + (to.y - from.y) * weight })) return false;
-    }
-    return true;
-  }
-
-  const gridSize = 24;
-  const columns = Math.ceil(width / gridSize);
-  const grid = Array.from({ length: columns * Math.ceil(height / gridSize) }, (_, i) => {
-    const point = { x: (i % columns + .5) * gridSize, y: (Math.floor(i / columns) + .5) * gridSize, i };
-    return canStand(point) ? point : null;
-  });
-  const cells = grid.filter(Boolean);
-  const neighbors = cells.map(cell => {
-    const offsets = [-columns - 1, -columns, -columns + 1, -1, 1, columns - 1, columns, columns + 1];
-    return offsets.map(offset => grid[cell.i + offset]).filter(point => point && clearSegment(cell, point));
-  });
-  const edges = new Map(cells.map((cell, i) => [cell, neighbors[i]]));
-
-  function closestCell(point, requireClear = false) {
-    let best = null;
-    let bestDistance = Infinity;
-    for (const cell of cells) {
-      const length = distance(cell, point);
-      if (length < bestDistance && (!requireClear || clearSegment(point, cell))) {
-        best = cell;
-        bestDistance = length;
+  function createNavigation(walkable, obstacles) {
+    function canStand({ x, y }) {
+      let inside = false;
+      for (let i = 0, j = walkable.length - 1; i < walkable.length; j = i++) {
+        const [ax, ay] = walkable[i];
+        const [bx, by] = walkable[j];
+        if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
       }
+      return inside && !obstacles.some(rock => ((x - rock.x) / rock.rx) ** 2 + ((y - rock.y) / rock.ry) ** 2 < 1);
     }
-    return best;
-  }
 
-  function findRoute(from, target) {
-    if (clearSegment(from, target)) return [target];
-    const origin = closestCell(from, true);
-    const goal = closestCell(target, canStand(target));
-    if (!origin || !goal) return [];
-    const frontier = new Set([origin]);
-    const previous = new Map();
-    const cost = new Map([[origin, 0]]);
-    const estimate = new Map([[origin, distance(origin, goal)]]);
-    while (frontier.size) {
-      let node;
-      for (const cell of frontier) {
-        if (!node || estimate.get(cell) < estimate.get(node)) node = cell;
+    function clearSegment(from, to) {
+      const checks = Math.max(1, Math.ceil(distance(from, to) / 8));
+      for (let i = 1; i <= checks; i++) {
+        const weight = i / checks;
+        if (!canStand({ x: from.x + (to.x - from.x) * weight, y: from.y + (to.y - from.y) * weight })) return false;
       }
-      if (node === goal) {
-        const route = canStand(target) ? [target] : [];
-        for (let cell = goal; cell; cell = previous.get(cell)) route.push(cell);
-        route.reverse();
-        const smooth = [];
-        let anchor = from;
-        for (let i = 0; i < route.length; i++) {
-          if (i + 1 < route.length && clearSegment(anchor, route[i + 1])) continue;
-          smooth.push(route[i]);
-          anchor = route[i];
+      return true;
+    }
+
+    const gridSize = 24;
+    const columns = Math.ceil(width / gridSize);
+    const grid = Array.from({ length: columns * Math.ceil(height / gridSize) }, (_, i) => {
+      const point = { x: (i % columns + .5) * gridSize, y: (Math.floor(i / columns) + .5) * gridSize, i };
+      return canStand(point) ? point : null;
+    });
+    const cells = grid.filter(Boolean);
+    const neighbors = cells.map(cell => {
+      const offsets = [-columns - 1, -columns, -columns + 1, -1, 1, columns - 1, columns, columns + 1];
+      return offsets.map(offset => grid[cell.i + offset]).filter(point => point && clearSegment(cell, point));
+    });
+    const edges = new Map(cells.map((cell, i) => [cell, neighbors[i]]));
+
+    function closestCell(point, requireClear = false) {
+      let best = null;
+      let bestDistance = Infinity;
+      for (const cell of cells) {
+        const length = distance(cell, point);
+        if (length < bestDistance && (!requireClear || clearSegment(point, cell))) {
+          best = cell;
+          bestDistance = length;
         }
-        return smooth;
       }
-      frontier.delete(node);
-      for (const next of edges.get(node)) {
-        const nextCost = cost.get(node) + distance(node, next);
-        if (nextCost >= (cost.get(next) ?? Infinity)) continue;
-        cost.set(next, nextCost);
-        previous.set(next, node);
-        estimate.set(next, nextCost + distance(next, goal));
-        frontier.add(next);
-      }
+      return best;
     }
-    return [];
+
+    function findRoute(from, target) {
+      if (clearSegment(from, target)) return [target];
+      const origin = closestCell(from, true);
+      const goal = closestCell(target, canStand(target));
+      if (!origin || !goal) return [];
+      const frontier = new Set([origin]);
+      const previous = new Map();
+      const cost = new Map([[origin, 0]]);
+      const estimate = new Map([[origin, distance(origin, goal)]]);
+      while (frontier.size) {
+        let node;
+        for (const cell of frontier) {
+          if (!node || estimate.get(cell) < estimate.get(node)) node = cell;
+        }
+        if (node === goal) {
+          const route = canStand(target) ? [target] : [];
+          for (let cell = goal; cell; cell = previous.get(cell)) route.push(cell);
+          route.reverse();
+          const smooth = [];
+          let anchor = from;
+          for (let i = 0; i < route.length; i++) {
+            if (i + 1 < route.length && clearSegment(anchor, route[i + 1])) continue;
+            smooth.push(route[i]);
+            anchor = route[i];
+          }
+          return smooth;
+        }
+        frontier.delete(node);
+        for (const next of edges.get(node)) {
+          const nextCost = cost.get(node) + distance(node, next);
+          if (nextCost >= (cost.get(next) ?? Infinity)) continue;
+          cost.set(next, nextCost);
+          previous.set(next, node);
+          estimate.set(next, nextCost + distance(next, goal));
+          frontier.add(next);
+        }
+      }
+      return [];
+    }
+
+    return { canStand, clearSegment, findRoute };
   }
 
-  function create() {
+  function createExplorer(start, walkable, obstacles = []) {
+    const { canStand, clearSegment, findRoute } = createNavigation(walkable, obstacles);
     const state = {
-      phase: 0, collected: new Set(), time: 0, spark: null, marker: null,
+      time: 0, spark: null, marker: null,
       player: { ...start, direction: 'down', facing: 1, moving: false, stride: 0, pace: 0 },
       wisp: { x: start.x + 62, y: start.y + 23 }
     };
     let route = [];
     const reach = 83;
 
-    function objects() {
-      return [npc, ...(state.phase === 1 ? seeds.filter(seed => !state.collected.has(seed.id)) : []), shrine];
-    }
-
-    function nearest() {
-      return objects().filter(object => distance(state.player, object) <= reach)
+    function nearest(objects) {
+      return objects.filter(object => distance(state.player, object) <= reach)
         .sort((a, b) => distance(state.player, a) - distance(state.player, b))[0];
     }
 
-    function pick(point) {
-      return objects().find(object => Math.abs(point.x - object.x) <= (object === shrine ? 63 : 32)
+    function pick(point, objects) {
+      return objects.find(object => Math.abs(point.x - object.x) <= (object.hitWidth ?? 32)
         && point.y >= object.y - object.height - 15 && point.y <= object.y + 25);
     }
 
@@ -206,9 +207,28 @@ const LanternWorld = (() => {
       }
     }
 
+    return { state, update, moveTo, stop, nearest, pick,
+      canReach: object => distance(state.player, object) <= reach, hasRoute: () => route.length > 0 };
+  }
+
+  function create(progress = {}) {
+    const explorer = createExplorer(start, walkable, obstacles);
+    const { state } = explorer;
+    state.phase = progress.phase ?? 0;
+    state.collected = new Set(progress.seeds);
+    state.brambleShards = progress.brambleShards ?? 0;
+    state.guideLantern = progress.guideLantern ?? false;
+
+    function objects() {
+      return [npc, ...(state.phase === 1 ? seeds.filter(seed => !state.collected.has(seed.id)) : []), shrine];
+    }
+
+    const nearest = () => explorer.nearest(objects());
+    const pick = point => explorer.pick(point, objects());
+
     function use(object = nearest()) {
-      if (!object || distance(state.player, object) > reach) return { type: 'far' };
-      stop();
+      if (!object || !explorer.canReach(object)) return { type: 'far' };
+      explorer.stop();
       if (object === npc) return { type: 'talk', phase: state.phase };
       if (object === shrine) {
         if (state.phase === 2) {
@@ -229,9 +249,20 @@ const LanternWorld = (() => {
       if (state.phase === 0) state.phase = 1;
     }
 
-    return { state, update, moveTo, stop, nearest, pick, use, acceptQuest,
-      canReach: object => distance(state.player, object) <= reach, hasRoute: () => route.length > 0 };
+    function addBrambleShard() {
+      state.brambleShards++;
+      return state.brambleShards;
+    }
+
+    function repairGuideLantern() {
+      if (state.guideLantern || state.brambleShards < 1) return false;
+      state.brambleShards--;
+      state.guideLantern = true;
+      return true;
+    }
+
+    return { ...explorer, nearest, pick, use, acceptQuest, addBrambleShard, repairGuideLantern };
   }
 
-  return { width, height, npc, shrine, seeds, count, create, walkSpeed, recordStep, settleGait };
+  return { width, height, npc, shrine, seeds, count, create, createExplorer, walkSpeed, recordStep, settleGait };
 })();

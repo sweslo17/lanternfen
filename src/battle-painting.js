@@ -1,23 +1,26 @@
 /* Paints the encounter from its current positions and timed poses. */
 const LanternBattlePainting = (() => {
-  const { timing } = LanternBattle;
+  const { timing, attacks } = LanternBattle;
   const frameWidth = 208;
   const frameHeight = 176;
   const sole = 165;
 
-  function create(ctx, art, { oval, hero, motes }) {
+  function create(ctx, art, { oval, halo, sprite, hero, motes }) {
     function frame(name, index, x, y, flip, scale, lean = 0, stretch = 1) {
+      const heavy = name === 'traveler-heavy';
+      const cellHeight = heavy ? 213 : frameHeight;
+      const foot = heavy ? 203 : sole;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(lean);
       ctx.scale(flip ? -scale : scale, scale * stretch);
-      ctx.drawImage(art[name], index % 4 * frameWidth, Math.floor(index / 4) * frameHeight,
-        frameWidth, frameHeight, -frameWidth / 2, -sole, frameWidth, frameHeight);
+      ctx.drawImage(art[name], index % 4 * frameWidth, Math.floor(index / 4) * cellHeight,
+        frameWidth, cellHeight, -frameWidth / 2, -foot, frameWidth, cellHeight);
       ctx.restore();
     }
 
     function traveler(actor, t) {
-      const { x, y, age, action, facing, moving, pace } = actor;
+      const { x, y, age, action, facing, moving, pace, attackKind } = actor;
       if (action === 'idle' && (moving || pace >= .35)) {
         hero(actor, t);
         return;
@@ -25,11 +28,19 @@ const LanternBattlePainting = (() => {
       const fallen = action === 'fall' && age >= .24;
       oval(x, y + 2, fallen ? 42 : 24, fallen ? 9 : 7, '#372b1e63');
       let index = 0;
+      let artName = 'traveler-combat';
       let lean = 0;
       let lift = 0;
       if (action === 'attack') {
-        index = age < timing.slash ? 1 : age < timing.follow ? 2 : 3;
-        lift = index === 2 ? 3 : 0;
+        const move = attacks[attackKind];
+        const stage = age < move.hit ? 0 : age < move.follow ? 1 : 2;
+        if (attackKind === 'heavy') {
+          artName = 'traveler-heavy';
+          index = stage;
+        } else if (attackKind === 'quick') {
+          index = stage + 1;
+          lift = stage === 1 ? 3 : 0;
+        }
       } else if (action === 'dodge') {
         index = age < .08 || age > .27 ? 4 : 5;
         lift = Math.sin(age / timing.dodgeEnd * Math.PI) * 4;
@@ -40,7 +51,11 @@ const LanternBattlePainting = (() => {
         if (fallen) lift = Math.max(0, .35 - age) * 26;
       }
       const breath = action === 'idle' ? 1 + Math.sin(t * 2.8) * .012 : 1;
-      frame('traveler-combat', index, x, y - lift, facing < 0, .635, lean, breath);
+      frame(artName, index, x, y - lift, facing < 0, .635, lean, breath);
+      if (action === 'attack' && attackKind === 'light') {
+        halo(x + facing * 27, y - 49, 37, .49);
+        sprite('lantern', x + facing * 27, y - 37, 31);
+      }
     }
 
     function brambleback(actor, t) {
@@ -99,24 +114,51 @@ const LanternBattlePainting = (() => {
     }
 
     function sweep(actor) {
-      const { x, y, action, aim, age } = actor;
-      if (action !== 'attack' || age < timing.slash || age > timing.follow + .045) return;
-      const sweepAge = (age - timing.slash) / (timing.follow + .045 - timing.slash);
+      const { x, y, action, aim, age, attackKind } = actor;
+      if (action !== 'attack' || attackKind === 'light') return;
+      const move = attacks[attackKind];
+      if (age < move.hit || age > move.follow + .045) return;
+      const heavy = attackKind === 'heavy';
+      const sweepAge = (age - move.hit) / (move.follow + .045 - move.hit);
       const opacity = (1 - sweepAge) ** .78;
       ctx.save();
       ctx.translate(x, y - 21);
       ctx.rotate(Math.atan2(aim.y, aim.x));
       ctx.scale(1, .77);
       ctx.lineCap = 'round';
-      const end = -.59 + sweepAge * 1.30;
+      const end = -.59 + sweepAge * (heavy ? 1.95 : 1.30);
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.arc(0, 0, 88 + i * 6, end - (1.25 - i * .24), end);
-        ctx.lineWidth = [13, 7, 2.5][i] * (1 - sweepAge * .62);
-        ctx.strokeStyle = ['#edbc65', '#fbe1a1', '#fff7d1'][i];
+        ctx.arc(0, 0, (heavy ? 113 : 88) + i * 6, end - (1.25 - i * .24), end);
+        ctx.lineWidth = [13, 7, 2.5][i] * (heavy ? 1.55 : 1) * (1 - sweepAge * .62);
+        ctx.strokeStyle = heavy ? ['#c9864a', '#ffc478', '#fff2c4'][i] : ['#edbc65', '#fbe1a1', '#fff7d1'][i];
         ctx.globalAlpha = opacity * [.22, .80, .94][i];
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    function lanternPulse(actor) {
+      const { x, y, aim, age, action, attackKind } = actor;
+      const move = attacks.light;
+      if (action !== 'attack' || attackKind !== 'light' || age < move.hit - .17) return;
+      const reach = Math.min(1, (age - move.hit + .17) / .17);
+      const endX = x + aim.x * move.range * reach;
+      const endY = y - 44 + aim.y * move.range * reach;
+      const fade = Math.max(0, (move.end - age) / (move.end - move.hit));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, fade);
+      ctx.beginPath();
+      ctx.moveTo(x + aim.x * 24, y - 44 + aim.y * 24);
+      ctx.quadraticCurveTo((x + endX) / 2, (y - 44 + endY) / 2 - 12, endX, endY);
+      ctx.strokeStyle = '#e8c47988';
+      ctx.lineWidth = 11 * fade;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = '#fff4b8';
+      ctx.lineWidth = 3 * fade;
+      ctx.stroke();
+      halo(endX, endY, 36, .56);
       ctx.restore();
     }
 
@@ -170,6 +212,52 @@ const LanternBattlePainting = (() => {
       ctx.stroke();
     }
 
+    function shard(state, reduced) {
+      const { loot, player, time } = state;
+      if (!loot || time < loot.dropsAt) return;
+      const { x, y, fromX, fromY, dropsAt, landsAt, collectedAt } = loot;
+      const name = 'bramble-shard';
+
+      if (collectedAt !== null) {
+        const pickup = (time - collectedAt) / timing.pickup;
+        if (reduced || pickup >= 1) return;
+        const follow = pickup * pickup * (3 - 2 * pickup);
+        const flightX = x + (player.x - x) * follow;
+        const flightY = y + (player.y - 46 - y) * follow - 20 * Math.sin(pickup * Math.PI);
+        const size = 35 - 29 * follow;
+        halo(flightX, flightY - size * .45, 23 + size * .42, .44 * (1 - pickup));
+        ctx.save();
+        ctx.globalAlpha = 1 - pickup ** 4;
+        sprite(name, flightX, flightY, size, { angle: follow * .58 });
+        ctx.restore();
+        return;
+      }
+
+      if (!reduced && time < landsAt) {
+        const drop = (time - dropsAt) / (landsAt - dropsAt);
+        const slide = 1 - (1 - drop) ** 2;
+        const groundX = fromX + (x - fromX) * slide;
+        const groundY = fromY + (y - fromY) * slide;
+        const lift = drop < .76 ? 27 * (1 - drop / .76) + 42 * Math.sin(Math.PI * drop / .76)
+          : 8 * Math.sin(Math.PI * (drop - .76) / .24);
+        oval(groundX, groundY, 12 - lift * .12, 4, '#3b2b1e68');
+        sprite(name, groundX, groundY - lift, 35, { angle: (1 - drop) * -.68 });
+        return;
+      }
+
+      const shimmer = reduced ? 0 : Math.sin((time - landsAt) * 4.6);
+      oval(x, y + 1, 15, 5, '#30241972');
+      halo(x, y - 14, 37 + shimmer * 3, .33);
+      sprite(name, x, y - 2 - shimmer * 2, 35);
+      if (!reduced && shimmer > .25) {
+        const gleamX = x + 18;
+        const gleamY = y - 24;
+        const gleam = 4 * shimmer;
+        oval(gleamX, gleamY, gleam, 1.1, '#fff2bd');
+        oval(gleamX, gleamY, 1.1, gleam, '#fff2bd');
+      }
+    }
+
     function render(state, reduced) {
       const t = reduced ? 0 : state.time;
       ctx.drawImage(art['bramble-hollow'], 0, 0);
@@ -184,7 +272,9 @@ const LanternBattlePainting = (() => {
         traveler(state.player, t);
       }
       sweep(state.player);
+      lanternPulse(state.player);
       impact(state, reduced);
+      shard(state, reduced);
       if (!reduced) motes(t);
     }
 

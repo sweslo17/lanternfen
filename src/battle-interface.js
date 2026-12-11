@@ -8,28 +8,28 @@ const LanternBattleInterface = (() => {
 
   function create() {
     const entry = byId('enter-arena');
-    const attackButton = byId('attack');
+    const attackButtons = { quick: byId('attack'), heavy: byId('heavy-attack'), light: byId('light-attack') };
     const dodgeButton = byId('dodge');
     const actions = byId('battle-actions');
     const result = byId('fight-result');
     const retry = byId('retry-fight');
     const title = byId('fight-result-title');
+    const lootPrompt = byId('fight-loot');
+    const lootMessage = byId('fight-loot-message');
     const status = byId('fight-state');
     const playerLife = byId('hero-life');
     const beastLife = byId('beast-life');
     const playerValue = byId('hero-life-value');
     const beastValue = byId('beast-life-value');
 
-    function setScene(active) {
-      byId('place-name').textContent = active ? '荊棘空地' : '苔燈溪谷';
-      byId('world').setAttribute('aria-label', active
-        ? '荊棘空地。使用方向鍵或 WASD 移動，按 J 攻擊，按空白鍵閃避。'
-        : '苔燈溪谷。使用方向鍵或 WASD 移動，按 E 互動。');
+    function setScene(active, guideLantern) {
       for (const id of ['battle-vitals', 'battle-journal']) byId(id).hidden = !active;
-      for (const id of ['field-journal', 'interact', 'interact-hint', 'touch-hint']) byId(id).hidden = active;
-      entry.hidden = active;
+      attackButtons.light.title = guideLantern ? '引路燈遠攻' : '修好引路燈後可使用';
+      byId('light-guide').textContent = guideLantern ? '可遠攻，施放後有冷卻' : '修好引路燈後可使用';
       actions.hidden = !active;
       result.hidden = true;
+      lootPrompt.hidden = true;
+      lootMessage.textContent = '';
     }
 
     function setLife(progress, label, hp) {
@@ -44,10 +44,12 @@ const LanternBattleInterface = (() => {
     }
 
     function update(battle) {
-      const { player, beast, result: outcome, time, finishedAt, impact } = battle.state;
+      const { player, beast, result: outcome, time, finishedAt, impact, loot } = battle.state;
       setLife(playerLife, playerValue, player.hp);
       setLife(beastLife, beastValue, beast.hp);
-      setAvailable(attackButton, battle.ready());
+      for (const [kind, button] of Object.entries(attackButtons)) {
+        setAvailable(button, battle.canAttack(kind));
+      }
       setAvailable(dodgeButton, battle.canDodge());
       const evaded = impact?.kind === 'evade' && time - impact.at < .72;
       const cue = outcome === 'defeat' ? '旅人倒下了' : evaded ? '閃過撲擊了' : beastMessages[beast.action];
@@ -57,7 +59,12 @@ const LanternBattleInterface = (() => {
         retry.textContent = outcome === 'victory' ? '再戰一場' : '再試一場';
         actions.hidden = true;
         result.hidden = false;
-        retry.focus({ preventScroll: true });
+        if (outcome === 'defeat') retry.focus({ preventScroll: true });
+      }
+      if (!result.hidden && loot) {
+        lootPrompt.hidden = false;
+        const message = loot.collectedAt === null ? '靠近棘苔碎片即可拾取' : '已拾取棘苔碎片 × 1';
+        if (lootMessage.textContent !== message) lootMessage.textContent = message;
       }
     }
 
@@ -66,7 +73,9 @@ const LanternBattleInterface = (() => {
       retry.addEventListener('click', enter);
       byId('leave-arena').addEventListener('click', leave);
       byId('result-exit').addEventListener('click', leave);
-      attackButton.addEventListener('click', attack);
+      for (const [kind, button] of Object.entries(attackButtons)) {
+        button.addEventListener('click', () => attack(kind));
+      }
       dodgeButton.addEventListener('click', dodge);
     }
 

@@ -9,11 +9,14 @@
   <link rel="preload" href="assets/lanternfen.webp" as="image">
   <link rel="stylesheet" href="style.css">
   <script defer src="src/world.js"></script>
+  <script defer src="src/grove.js"></script>
+  <script defer src="src/save.js"></script>
   <script defer src="src/battle.js"></script>
   <script defer src="src/battle-painting.js"></script>
   <script defer src="src/painting.js"></script>
   <script defer src="src/interface.js"></script>
   <script defer src="src/battle-interface.js"></script>
+  <script defer src="src/grove-interface.js"></script>
   <script defer src="src/main.js"></script>
 </head>
 <body>
@@ -68,6 +71,9 @@
           <button class="arena-entry" id="enter-arena" type="button">
             <svg class="icon"><use href="#i-blade"/></svg><span>前往荊棘空地</span><svg class="icon"><use href="#i-arrow"/></svg>
           </button>
+          <button class="return-button grove-exit" id="leave-grove" type="button" hidden>
+            <svg class="icon"><use href="#i-arrow"/></svg> 返回溪谷
+          </button>
           <div class="battle-vitals" id="battle-vitals" hidden>
             <button class="return-button" id="leave-arena" type="button"><svg class="icon"><use href="#i-arrow"/></svg> 返回溪谷</button>
             <div class="life">
@@ -81,15 +87,10 @@
           </div>
           <div class="battle-actions" id="battle-actions" hidden>
             <button class="combat-button" id="dodge" type="button"><svg class="icon"><use href="#i-dodge"/></svg><span>閃避</span><kbd>Space</kbd></button>
-            <button class="combat-button attack-button" id="attack" type="button"><svg class="icon"><use href="#i-blade"/></svg><span>攻擊</span><kbd>J</kbd></button>
+            <button class="combat-button" id="light-attack" type="button"><svg class="icon"><use href="#i-lantern"/></svg><span>燈光</span><kbd>L</kbd></button>
+            <button class="combat-button" id="heavy-attack" type="button"><svg class="icon"><use href="#i-blade"/></svg><span>重斬</span><kbd>K</kbd></button>
+            <button class="combat-button attack-button" id="attack" type="button"><svg class="icon"><use href="#i-blade"/></svg><span>快斬</span><kbd>J</kbd></button>
           </div>
-          <section class="fight-result" id="fight-result" aria-labelledby="fight-result-title" hidden>
-            <h2 id="fight-result-title"></h2>
-            <div>
-              <button class="combat-button attack-button" id="retry-fight" type="button">再試一場</button>
-              <button class="return-button" id="result-exit" type="button">返回溪谷</button>
-            </div>
-          </section>
           <section class="speech" id="speech" aria-labelledby="speaker" hidden>
             <img src="assets/herbalist.webp" alt="">
             <div>
@@ -100,6 +101,19 @@
           </section>
           <p class="loading" id="loading" role="status">正在繪製林間小徑…</p>
         </div>
+        <section class="fight-result" id="fight-result" aria-labelledby="fight-result-title" hidden>
+          <div>
+            <h2 id="fight-result-title"></h2>
+            <div class="loot-prompt" id="fight-loot" hidden>
+              <img src="assets/bramble-shard.webp" alt="">
+              <span id="fight-loot-message" role="status"></span>
+            </div>
+          </div>
+          <div class="fight-result-actions">
+            <button class="combat-button attack-button" id="retry-fight" type="button">再試一場</button>
+            <button class="return-button" id="result-exit" type="button">返回溪谷</button>
+          </div>
+        </section>
         <footer class="game-controls" id="control-summary">
           <span class="move-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>／方向鍵移動</span>
           <span class="click-hint"><svg class="icon"><use href="#i-mouse"/></svg> 點選地面移動</span>
@@ -130,6 +144,12 @@
           </div>
           <span class="map-legend"><span></span> 你的位置</span>
         </div>
+        <section class="grove-entry" aria-labelledby="grove-entry-title">
+          <h3 id="grove-entry-title"><svg class="icon"><use href="#i-lantern"/></svg> 螢燈林</h3>
+          <p id="grove-entry-detail">拾取一枚棘苔碎片，就能修好前往夜林的引路燈。</p>
+          <button class="combat-button" id="repair-lantern" type="button" disabled>修復引路燈 <span id="repair-cost">0 / 1</span></button>
+          <button class="combat-button attack-button" id="enter-grove" type="button" hidden>前往螢燈林 <svg class="icon"><use href="#i-arrow"/></svg></button>
+        </section>
       </aside>
       <aside class="journal battle-journal" id="battle-journal" aria-label="戰鬥札記" hidden>
         <div class="journal-heading">
@@ -142,6 +162,29 @@
           <p class="fight-state" id="fight-state" aria-live="polite">正盯著你</p>
         </div>
         <p class="fight-tip">牠低頭蓄力時會露出撲擊方向。閃到側面，等牠落地再攻擊。</p>
+        <dl class="attack-guide">
+          <div><dt>快斬</dt><dd>出手快，適合打斷蓄力</dd></div>
+          <div><dt>重斬</dt><dd>蓄力較久，命中扣 2 格生命</dd></div>
+          <div><dt>燈光</dt><dd id="light-guide">修好引路燈後可使用</dd></div>
+        </dl>
+      </aside>
+      <aside class="journal grove-journal" id="grove-journal" aria-label="螢燈林札記" hidden>
+        <div class="journal-heading">
+          <svg class="icon"><use href="#i-lantern"/></svg><h2>螢燈林札記</h2>
+        </div>
+        <div class="quest">
+          <p class="category" id="grove-category">當前任務</p>
+          <h3>重燃林中路燈</h3>
+          <p class="quest-detail" id="grove-detail" aria-live="polite">帶著引路燈靠近石柱，把夜林裡的三盞路燈點亮。</p>
+          <ul class="objectives" id="grove-objectives"></ul>
+        </div>
+        <div class="region-map">
+          <div class="map-heading"><h3>夜林地圖</h3><span class="progress" id="grove-count">0 / 3</span></div>
+          <div class="map-image grove-map" id="grove-map" aria-hidden="true">
+            <span class="map-player" id="grove-map-player"></span>
+          </div>
+          <span class="map-legend"><span></span> 你的位置</span>
+        </div>
       </aside>
     </main>
   </div>
@@ -155,6 +198,14 @@
       <div class="item-art"><img src="assets/starseed.webp" alt=""></div>
       <div><h3>星種 <span id="bag-count">× 0</span></h3><p id="bag-description">跟蘆婆婆聊聊，再到溪谷找星種。</p></div>
     </div>
+    <div class="bag-item">
+      <div class="item-art"><img src="assets/bramble-shard.webp" alt=""></div>
+      <div><h3>棘苔碎片 <span id="bramble-shard-count">× 0</span></h3><p>棘苔獸身上掉落的帶苔木片。</p></div>
+    </div>
+    <div class="bag-item" id="bag-guide-lantern" hidden>
+      <div class="item-art"><img src="assets/lantern.webp" alt=""></div>
+      <div><h3>引路燈 <span>× 1</span></h3><p>能點亮螢燈林的路燈，也能在戰鬥中放出燈光。</p></div>
+    </div>
   </dialog>
 
   <dialog id="help" class="panel">
@@ -165,7 +216,7 @@
     <dl>
       <div><dt>移動</dt><dd>方向鍵、WASD 或點選地面</dd></div>
       <div><dt>互動</dt><dd>按 E，或點選角色與道具</dd></div>
-      <div><dt>攻擊</dt><dd>在荊棘空地按 J，或點選攻擊</dd></div>
+      <div><dt>攻擊</dt><dd>J 快斬、K 重斬，修好引路燈後可按 L 遠攻</dd></div>
       <div><dt>閃避</dt><dd>在荊棘空地按空白鍵，或點選閃避</dd></div>
       <div><dt>背包</dt><dd>按 I，或點選上方的背包</dd></div>
     </dl>

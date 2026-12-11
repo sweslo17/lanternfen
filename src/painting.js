@@ -4,7 +4,8 @@ const LanternPainting = (() => {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const assetNames = ['lanternfen', 'mill-clean', 'mill-sails', 'traveler-idle', 'traveler-back',
     'traveler-idle-side', 'traveler-walk', 'herbalist', 'wisp', 'lantern', 'starseed',
-    'bramble-hollow', 'traveler-combat', 'brambleback'];
+    'bramble-hollow', 'traveler-combat', 'brambleback', 'bramble-shard', 'traveler-heavy',
+    'firelantern-grove', 'waylamp'];
   const rotor = { x: 457, y: 139, artX: 290, artY: 0, projection: .88 };
   const walkSheet = { width: 172, height: 192, sole: 183, figureHeight: 172 };
   const poses = {
@@ -347,13 +348,58 @@ const LanternPainting = (() => {
       feedback(state);
     }
 
-    const encounter = LanternBattlePainting.create(ctx, art, { oval, hero, motes });
+    const encounter = LanternBattlePainting.create(ctx, art, { oval, halo, sprite, hero, motes });
 
     function renderBattle(state) {
       if (syncCamera(state.player)) encounter.render(state, reducedMotion.matches);
     }
 
-    return { render, renderBattle, pointFromEvent, setHover: object => {
+    function renderGrove(state) {
+      if (!syncCamera(state.player)) return;
+      const { posts } = LanternGrove;
+      const t = reducedMotion.matches ? 0 : state.time;
+      ctx.drawImage(art['firelantern-grove'], 0, 0);
+
+      const layers = [
+        { y: state.player.y, draw: () => hero(state.player, t) },
+        { y: state.wisp.y, draw: () => wisp(state.wisp, t) }
+      ];
+      for (const post of posts) {
+        const lit = state.lit.has(post.id);
+        const y = post.y - 88;
+        const flicker = 1 + Math.sin(t * 5 + post.x) * .12;
+        if (lit) halo(post.x, post.y - 47, 144, .20 * flicker);
+        layers.push({ y: post.y, draw() {
+          oval(post.x, post.y, 16, 5, '#1520257b');
+          sprite('waylamp', post.x, post.y, post.height);
+          if (lit) {
+            halo(post.x, y, 57 * flicker, .80);
+            oval(post.x, y, 5, 9, '#ffecae');
+          } else {
+            const glint = y - 41 + Math.sin(t * 3) * 4;
+            diamond(post.x, glint, 8, '#2b3644');
+            diamond(post.x, glint, 5, '#ffe3a1');
+          }
+        } });
+      }
+
+      const complete = state.lit.size === posts.length;
+      if (complete) halo(830, 289, 180, .43);
+      layers.sort((a, b) => a.y - b.y).forEach(layer => layer.draw());
+      if (hover) oval(hover.x, hover.y + 2, 20, 5, '#f8de9770');
+      for (let i = 0; i < 7 + state.lit.size * 6; i++) {
+        const source = posts[i % posts.length];
+        const cycle = i * 1.73 + t * (.7 + i % 4 * .13);
+        const x = source.x + Math.sin(cycle) * (31 + i % 6 * 16);
+        const y = source.y - 60 - (Math.cos(cycle * .81) + 1) * (19 + i % 3 * 15);
+        const alpha = (Math.sin(cycle * 2.2) + 1) * (complete ? .39 : .27);
+        halo(x, y, 9, alpha * .61);
+        oval(x, y, 1.65, 1.48, 'rgba(255, 239, 163, ' + alpha + ')');
+      }
+      feedback(state);
+    }
+
+    return { render, renderBattle, renderGrove, pointFromEvent, setHover: object => {
       hover = object;
       canvas.style.cursor = object ? 'pointer' : 'default';
     } };
